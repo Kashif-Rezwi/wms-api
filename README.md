@@ -8,11 +8,12 @@ project.
 
 ## Status and setup contract
 
-**Slices 1 and 3 implemented locally:** Django/DRF foundation, constrained
-models/migrations, repeatable seed, public probes and backend login/me/logout
-with eight-hour opaque tokens and current-role permission classes. Warehouse
-operations, dashboard and administration endpoints remain proposed and are not
-available. The UI's sessionStorage/restoration policy is preserved below;
+**Slices 1, 3, 5 and 7 implemented locally:** Django/DRF foundation, constrained
+models/migrations, repeatable seed, public probes, login/me/logout with
+eight-hour opaque tokens, coherent warehouse snapshots, transactional Load/Unload
+and persisted shuttle status plus the live-count/sample dashboard. Administration
+remains proposed and unavailable. The UI's sessionStorage/restoration policy is
+preserved below;
 no UI work is implemented here. No hosted API is available.
 
 Tested with Python **3.13.7**, Django **5.2.19** and DRF **3.18.3**.
@@ -87,7 +88,8 @@ reading the database, including before migration/seed. Readiness returns
 `503 not_ready` until the database is reachable, initialization has committed,
 all 25 locations exist and the shuttle exists. Both probes are public,
 uncached JSON and bypass stale Authorization headers. Authentication routes
-are also implemented as described below; all business endpoints remain proposals.
+are also implemented as described below; warehouse/shuttle endpoints are available.
+The dashboard is available; account administration remains a proposal.
 
 Run the focused suite against a separate in-memory SQLite test database,
 regardless of any hosted URL in your environment:
@@ -132,9 +134,21 @@ expiry and expired-key logout passed. Two concurrent HTTP logins both completed,
 leaving exactly one valid token. System checks and migration-drift checks passed;
 no schema migration or dependency change was needed for authentication.
 
-Password reset/admin workflows and their race checks, repeat-after-Unload,
-business APIs, PostgreSQL runtime behavior, UI/Playwright and full evaluator
-reproduction remain unverified. `evaluation.json`
+Slice 5 passed **63 backend tests** in an explicitly isolated in-memory test
+database, including 12 stock checks: one-query snapshots/counts, Load/Unload,
+strict validation, duplicate rollback, current permissions after locking,
+stale versions/replacement UUIDs, response-materialization rollback, shuttle
+values and reseeding after unload without resurrecting stock. A separate
+fresh file-backed SQLite contention check released two authenticated loads
+together: one returned 201, one 409, with exactly one new pallet, one location
+version increment and one revision increment. No schema change was needed.
+
+Slice 7 brought the suite to **64 passing backend tests**, adding dashboard
+role denial, matching live counts, exact deterministic samples and UTC midnight
+rollover with overlapping dates unchanged. No history table or write was added.
+
+Password reset/admin workflows and their race checks, PostgreSQL runtime
+behavior and full evaluator reproduction remain unverified. `evaluation.json`
 supplies a public **local-evaluation-only** signing-key value using the runner's
 workspace placeholder; it is not a private or hosted key. A hosted deployment
 must supply its own random secret and separately verified configuration.
@@ -167,7 +181,7 @@ reproducible synthetic data, described under Dashboard below.
 
 ## Shared HTTP conventions
 
-All proposed routes have trailing slashes. Requests use JSON. Successful JSON
+All routes have trailing slashes. Requests use JSON. Successful JSON
 responses wrap the payload in `{"data": ...}`; `204` has no body. Errors use
 `{"error":{"code":"validation_error","message":"...","fields":{"quantity":["..."]}}}`.
 `fields` is optional. Never expose passwords, token keys outside login,
