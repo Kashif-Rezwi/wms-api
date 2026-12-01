@@ -8,26 +8,28 @@ project.
 
 ## Status and setup contract
 
-**Design proposal only.** Application code, requirements, migrations, seed
-command and supported Python version are not implemented or verified. No
-application tests have run and no hosted API is available. The contract below
-defines intended behavior; it is not evidence that endpoints already work.
+**Slice 1 implemented locally:** Django/DRF foundation, constrained models,
+initial migrations, repeatable seed and public health/readiness probes.
+Authentication, warehouse operations, dashboard and administration endpoints
+remain proposed and are not available. In particular, token expiry and the
+UI's sessionStorage behavior are designed below but not implemented here yet.
+No hosted API is available.
 
-The proposed baseline is Python 3.13, Django 5.2 LTS and a compatible current
-DRF release. Exact patch pins and runtime checks remain for implementation.
+Tested with Python **3.13.7**, Django **5.2.19** and DRF **3.18.3**.
+[requirements.txt](requirements.txt) pins the resolved runtime dependencies.
+Use Python 3.13; other Python versions/platforms have not been exercised.
 [Django compatibility](https://docs.djangoproject.com/en/5.2/faq/install/),
 [DRF requirements](https://www.django-rest-framework.org/#requirements)
 
-Implementation must provide these evaluator commands at this repository root:
+These commands now run at this repository root after installing requirements
+and configuring the environment:
 
 - `python manage.py migrate --noinput`
-- `python manage.py seed_demo` — proposed repeatable setup command.
+- `python manage.py seed_demo` — atomic, non-destructive repeatable setup.
 - `python manage.py runserver 127.0.0.1:<port> --noreload`
 
-These commands are not runnable yet. The eventual requirements.txt and this
-README must specify a tested Python/runtime combination. Local evaluation
-uses SQLite at `SQLITE_PATH`; a configured `DATABASE_URL` selects hosted
-PostgreSQL only when no evaluator `SQLITE_PATH` is supplied. No hosted service
+Local evaluation uses SQLite at `SQLITE_PATH`; a configured `DATABASE_URL`
+selects hosted PostgreSQL only when no evaluator `SQLITE_PATH` is supplied. No hosted service
 is required for local setup or tests.
 
 Read `EVAL_ADMIN_USERNAME`, `EVAL_ADMIN_PASSWORD`, `EVAL_AUDITOR_USERNAME`,
@@ -35,16 +37,92 @@ Read `EVAL_ADMIN_USERNAME`, `EVAL_ADMIN_PASSWORD`, `EVAL_AUDITOR_USERNAME`,
 `EVAL_TECHNICIAN_PASSWORD` from the environment. All six must be present and
 nonempty. Also configure `DJANGO_SECRET_KEY`, `DJANGO_ALLOWED_HOSTS` and an
 explicit `CORS_ALLOWED_ORIGINS` allowlist; no secrets belong in source or logs.
-Local placeholder examples and verified installation steps will be added
-when tooling exists. Planned evaluation.json selects `/ready/` and runs the
-seed command after migrations, before either server starts. It must preserve
-evaluator-supplied URLs/ports/database paths and not define protected `EVAL_*`,
+[.env.example](.env.example) contains local placeholders, not hosted credentials.
+[evaluation.json](evaluation.json) selects `/ready/` and runs the seed command
+after migrations, before either server starts. It preserves
+evaluator-supplied URLs/ports/database paths and does not define protected `EVAL_*`,
 `GIT_*` or system-variable overrides.
 
 Hosted direction: Render Django web service plus managed PostgreSQL, with
 HTTPS and production serving configuration. Local SQLite files cannot supply
 durable hosted data on an ephemeral filesystem. Account eligibility, free
 capacity, database expiry and actual deployment remain unverified gates.
+
+## Local setup and focused checks
+
+From this application root:
+
+```sh
+python3.13 -m venv .venv
+. .venv/bin/activate
+python -m pip install -r requirements.txt
+cp .env.example .env
+```
+
+Replace the placeholders in `.env`, including a random local `DJANGO_SECRET_KEY`
+and your own disposable credentials. The file is ignored and is **not loaded
+automatically**. Export it in a POSIX shell, then migrate and seed only the
+database you selected:
+
+```sh
+set -a
+. ./.env
+set +a
+python manage.py migrate --noinput
+python manage.py seed_demo
+python manage.py runserver 127.0.0.1:8000 --noreload
+```
+
+The example uses an ignored `local.sqlite3` at this application root. Absolute
+`SQLITE_PATH` values are honoured; relative values resolve from this root, and
+the containing directory must already exist. A supplied path overrides even
+a configured hosted URL; an empty supplied path fails rather than falling
+through to a remote database. Without either variable, local `db.sqlite3` is
+used. Hosted configuration requires unsetting `SQLITE_PATH` and supplying a
+PostgreSQL `DATABASE_URL`; SSL is required. Hosted connections, production
+serving and deployment are not verified in this slice.
+
+Only `GET /health/` and `GET /ready/` are routed. Health returns active without
+reading the database, including before migration/seed. Readiness returns
+`503 not_ready` until the database is reachable, initialization has committed,
+all 25 locations exist and the shuttle exists. Both probes are public,
+uncached JSON and bypass stale Authorization headers. Other endpoint contracts
+below remain proposals.
+
+Run the focused suite against a separate in-memory SQLite test database,
+regardless of any hosted URL in your environment:
+
+```sh
+SQLITE_PATH=:memory: python manage.py test warehouse --noinput
+SQLITE_PATH=:memory: python manage.py check
+SQLITE_PATH=:memory: python manage.py makemigrations --check --dry-run
+python -m pip check
+```
+
+On 1 December 2026, **23 backend tests passed**: database selection, fresh and
+repeat seed, six required credential values, ownership collisions/rollback,
+non-demo/live-data preservation, unchanged matching password hashes, database
+constraints and probe/CORS behavior. Unit tests use disposable credentials
+and a faster test-only password hasher; application settings retain Django's
+normal password hashing.
+
+An additional isolated CLI/HTTP rehearsal used three temporary SQLite files
+and normal password hashing: fresh migrations/seed produced 25 locations,
+eight pallets, one shuttle and three usable accounts; repeat setup preserved
+modified stock and unrelated users/stock. Missing credentials and a collision
+on the last demo account caused no partial seed. Two concurrent seed processes
+both completed with one initialized dataset. Stopping and restarting the
+ordinary Django server preserved the full account/warehouse snapshot and
+readiness. The temporary files were removed after the checks; no local default
+or hosted database was used. System checks, applied migrations, migration
+drift and installed dependency consistency also passed.
+
+Authentication/token-preservation checks, repeat-after-Unload, business APIs,
+PostgreSQL runtime behavior, UI/Playwright and full evaluator reproduction
+remain unverified. No authentication endpoints were added. `evaluation.json`
+supplies a public **local-evaluation-only** signing-key value using the runner's
+workspace placeholder; it is not a private or hosted key. A hosted deployment
+must supply its own random secret and separately verified configuration.
 
 ## Models and invariants
 
