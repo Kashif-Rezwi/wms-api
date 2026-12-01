@@ -8,12 +8,12 @@ project.
 
 ## Status and setup contract
 
-**Slice 1 implemented locally:** Django/DRF foundation, constrained models,
-initial migrations, repeatable seed and public health/readiness probes.
-Authentication, warehouse operations, dashboard and administration endpoints
-remain proposed and are not available. In particular, token expiry and the
-UI's sessionStorage behavior are designed below but not implemented here yet.
-No hosted API is available.
+**Slices 1 and 3 implemented locally:** Django/DRF foundation, constrained
+models/migrations, repeatable seed, public probes and backend login/me/logout
+with eight-hour opaque tokens and current-role permission classes. Warehouse
+operations, dashboard and administration endpoints remain proposed and are not
+available. The UI's sessionStorage/restoration policy is preserved below;
+no UI work is implemented here. No hosted API is available.
 
 Tested with Python **3.13.7**, Django **5.2.19** and DRF **3.18.3**.
 [requirements.txt](requirements.txt) pins the resolved runtime dependencies.
@@ -82,12 +82,12 @@ used. Hosted configuration requires unsetting `SQLITE_PATH` and supplying a
 PostgreSQL `DATABASE_URL`; SSL is required. Hosted connections, production
 serving and deployment are not verified in this slice.
 
-Only `GET /health/` and `GET /ready/` are routed. Health returns active without
+`GET /health/` and `GET /ready/` are public. Health returns active without
 reading the database, including before migration/seed. Readiness returns
 `503 not_ready` until the database is reachable, initialization has committed,
 all 25 locations exist and the shuttle exists. Both probes are public,
-uncached JSON and bypass stale Authorization headers. Other endpoint contracts
-below remain proposals.
+uncached JSON and bypass stale Authorization headers. Authentication routes
+are also implemented as described below; all business endpoints remain proposals.
 
 Run the focused suite against a separate in-memory SQLite test database,
 regardless of any hosted URL in your environment:
@@ -99,7 +99,7 @@ SQLITE_PATH=:memory: python manage.py makemigrations --check --dry-run
 python -m pip check
 ```
 
-On 1 December 2026, **23 backend tests passed**: database selection, fresh and
+Slice 1 initially passed **23 backend tests**: database selection, fresh and
 repeat seed, six required credential values, ownership collisions/rollback,
 non-demo/live-data preservation, unchanged matching password hashes, database
 constraints and probe/CORS behavior. Unit tests use disposable credentials
@@ -117,9 +117,24 @@ readiness. The temporary files were removed after the checks; no local default
 or hosted database was used. System checks, applied migrations, migration
 drift and installed dependency consistency also passed.
 
-Authentication/token-preservation checks, repeat-after-Unload, business APIs,
-PostgreSQL runtime behavior, UI/Playwright and full evaluator reproduction
-remain unverified. No authentication endpoints were added. `evaluation.json`
+On 1 December 2026, the combined suite passed **51 backend tests**, including
+28 authentication/permission/error checks. They cover generic invalid credentials,
+strict login fields, exact controlled expiry, reads without renewal, replacement,
+delayed old logout, current roles/activation/missing profiles, the capability
+matrix (including no staff/superuser bypass), unchanged-password seed/token
+preservation, login rollback, retryable database errors and the 60/minute throttle
+with Retry-After. Capability-only test views do not expose business endpoints.
+
+A separate real-HTTP rehearsal used an isolated temporary SQLite file and normal
+password hashing. Login/me/logout, generic errors, replacement and delayed
+logout, changed roles/inactive accounts, seed/token preservation, controlled
+expiry and expired-key logout passed. Two concurrent HTTP logins both completed,
+leaving exactly one valid token. System checks and migration-drift checks passed;
+no schema migration or dependency change was needed for authentication.
+
+Password reset/admin workflows and their race checks, repeat-after-Unload,
+business APIs, PostgreSQL runtime behavior, UI/Playwright and full evaluator
+reproduction remain unverified. `evaluation.json`
 supplies a public **local-evaluation-only** signing-key value using the runner's
 workspace placeholder; it is not a private or hosted key. A hosted deployment
 must supply its own random secret and separately verified configuration.
@@ -185,6 +200,10 @@ malformed or unexpected fields fail rather than being silently ignored.
 
 ## Authentication and current permissions
 
+These three routes are implemented; their local checks are recorded above.
+Capability permission classes are ready for later business views, which must
+also perform the agreed access rechecks inside their mutation transactions.
+
 - `POST /api/auth/login/` accepts `{username,password}`. A successful `200`
   contains `data:{token,expires_at,user}`. The token expires eight hours after
   issue, without sliding renewal. Login replaces that user's previous token;
@@ -221,6 +240,14 @@ the target Profile with a no-op write, reload the account and require it to
 remain active with the same hash before replacing its token. Account reset
 and login share that lock, preventing a reset race from issuing a fresh token
 after an old-password check. Tokens and credentials never enter URLs/logs.
+
+The local throttle identifies the direct peer IP and ignores untrusted
+`X-Forwarded-For` values (`NUM_PROXIES=0`). Hosted client-IP/proxy trust must
+be verified before configuring it; behind an unconfigured proxy, clients share
+that proxy's limit. The in-process lock/cache does not coordinate separate
+workers and resets with the process. Reset/admin endpoints and the combined
+login/reset race verification remain deferred; only login's lock/hash recheck
+is implemented here.
 
 All active roles can read warehouse/pallet/shuttle data. Only admin/technician
 can mutate stock; only admin/auditor can read the dashboard; only admin can

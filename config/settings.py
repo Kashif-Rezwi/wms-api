@@ -46,10 +46,14 @@ CORS_ALLOWED_ORIGINS = [value.strip() for value in os.environ.get(
 ).split(",") if value.strip()]
 CORS_URLS_REGEX = r"^/(api/|health/|ready/)"
 REST_FRAMEWORK = {
-    # Only public probes exist in Slice 1. The custom expiring token
-    # authenticator arrives with authentication; never expose business views.
-    "DEFAULT_AUTHENTICATION_CLASSES": [],
+    "DEFAULT_AUTHENTICATION_CLASSES": ["warehouse.authentication.ExpiringTokenAuthentication"],
     "DEFAULT_PERMISSION_CLASSES": ["rest_framework.permissions.IsAuthenticated"],
     "DEFAULT_RENDERER_CLASSES": ["rest_framework.renderers.JSONRenderer"],
     "DEFAULT_PARSER_CLASSES": ["rest_framework.parsers.JSONParser"],
+    "DEFAULT_THROTTLE_RATES": {"login": "60/min"},
+    # Do not trust arbitrary X-Forwarded-For. Hosted proxy trust is a later gate.
+    "NUM_PROXIES": 0,
+    "EXCEPTION_HANDLER": "warehouse.errors.exception_handler",
 }
+CACHES = {"default": {"BACKEND": "django.core.cache.backends.locmem.LocMemCache",
+                      "LOCATION": "wms-auth-throttles"}}
