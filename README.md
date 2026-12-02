@@ -8,26 +8,29 @@ project.
 
 ## Status and setup contract
 
-**Design proposal only.** Application code, requirements, migrations, seed
-command and supported Python version are not implemented or verified. No
-application tests have run and no hosted API is available. The contract below
-defines intended behavior; it is not evidence that endpoints already work.
+**Core API implemented locally:** Django/DRF foundation, constrained
+models/migrations, repeatable seed, public probes, login/me/logout with
+eight-hour opaque tokens, coherent warehouse snapshots, transactional Load/Unload
+and persisted shuttle status plus the live-count/sample dashboard. Versioned
+user creation, role/access changes and password reset are also implemented. The UI's sessionStorage/restoration policy is
+preserved below; no UI work is implemented here. The configured hosted URL below
+has not yet been verified as a working deployment.
 
-The proposed baseline is Python 3.13, Django 5.2 LTS and a compatible current
-DRF release. Exact patch pins and runtime checks remain for implementation.
+Tested with Python **3.13.7**, Django **5.2.19** and DRF **3.18.3**.
+[requirements.txt](requirements.txt) pins the resolved runtime dependencies.
+Use Python 3.13; other Python versions/platforms have not been exercised.
 [Django compatibility](https://docs.djangoproject.com/en/5.2/faq/install/),
 [DRF requirements](https://www.django-rest-framework.org/#requirements)
 
-Implementation must provide these evaluator commands at this repository root:
+These commands now run at this repository root after installing requirements
+and configuring the environment:
 
 - `python manage.py migrate --noinput`
-- `python manage.py seed_demo` — proposed repeatable setup command.
+- `python manage.py seed_demo` — atomic, non-destructive repeatable setup.
 - `python manage.py runserver 127.0.0.1:<port> --noreload`
 
-These commands are not runnable yet. The eventual requirements.txt and this
-README must specify a tested Python/runtime combination. Local evaluation
-uses SQLite at `SQLITE_PATH`; a configured `DATABASE_URL` selects hosted
-PostgreSQL only when no evaluator `SQLITE_PATH` is supplied. No hosted service
+Local evaluation uses SQLite at `SQLITE_PATH`; a configured `DATABASE_URL`
+selects hosted PostgreSQL only when no evaluator `SQLITE_PATH` is supplied. No hosted service
 is required for local setup or tests.
 
 Read `EVAL_ADMIN_USERNAME`, `EVAL_ADMIN_PASSWORD`, `EVAL_AUDITOR_USERNAME`,
@@ -35,16 +38,144 @@ Read `EVAL_ADMIN_USERNAME`, `EVAL_ADMIN_PASSWORD`, `EVAL_AUDITOR_USERNAME`,
 `EVAL_TECHNICIAN_PASSWORD` from the environment. All six must be present and
 nonempty. Also configure `DJANGO_SECRET_KEY`, `DJANGO_ALLOWED_HOSTS` and an
 explicit `CORS_ALLOWED_ORIGINS` allowlist; no secrets belong in source or logs.
-Local placeholder examples and verified installation steps will be added
-when tooling exists. Planned evaluation.json selects `/ready/` and runs the
-seed command after migrations, before either server starts. It must preserve
-evaluator-supplied URLs/ports/database paths and not define protected `EVAL_*`,
+[.env.example](.env.example) contains local placeholders, not hosted credentials.
+[evaluation.json](evaluation.json) selects `/ready/` and runs the seed command
+after migrations, before either server starts. It preserves
+evaluator-supplied URLs/ports/database paths and does not define protected `EVAL_*`,
 `GIT_*` or system-variable overrides.
 
 Hosted direction: Render Django web service plus managed PostgreSQL, with
 HTTPS and production serving configuration. Local SQLite files cannot supply
-durable hosted data on an ephemeral filesystem. Account eligibility, free
-capacity, database expiry and actual deployment remain unverified gates.
+durable hosted data on an ephemeral filesystem. The existing **Free** Render API
+service in **Singapore** tracks `main` at
+[the configured API URL](https://wms-api-ymqz.onrender.com). Its initial deployment
+of `fbd9c8b` failed during build with a missing `requirements.txt` error; no
+successful current-candidate deployment is claimed. Production/debug/host/proxy
+and exact UI CORS settings, Python 3.13.7, build/start scripts and `/ready/` health
+checks are now verified in the existing setup; auto-deploy is temporarily off
+during review. Its Free PostgreSQL **18** database is also in Singapore and reports
+expiry **31 December 2026, 18:24:01 UTC**. Quota headroom and actual hosted behavior
+still require verification.
+
+## Local setup and focused checks
+
+From this application root:
+
+```sh
+python3.13 -m venv .venv
+. .venv/bin/activate
+python -m pip install -r requirements.txt
+cp .env.example .env
+```
+
+Replace the placeholders in `.env`, including a random local `DJANGO_SECRET_KEY`
+and your own disposable credentials. The file is ignored and is **not loaded
+automatically**. Export it in a POSIX shell, then migrate and seed only the
+database you selected:
+
+```sh
+set -a
+. ./.env
+set +a
+python manage.py migrate --noinput
+python manage.py seed_demo
+python manage.py runserver 127.0.0.1:8000 --noreload
+```
+
+The example uses an ignored `local.sqlite3` at this application root. Absolute
+`SQLITE_PATH` values are honoured; relative values resolve from this root, and
+the containing directory must already exist. A supplied path overrides even
+a configured hosted URL; an empty supplied path fails rather than falling
+through to a remote database. Without either variable, local `db.sqlite3` is
+used. Hosted configuration requires unsetting `SQLITE_PATH` and supplying a
+PostgreSQL `DATABASE_URL`; SSL is required. Local production Gunicorn/proxy
+smoke checks passed; hosted connections and deployment remain unverified.
+
+`GET /health/` and `GET /ready/` are public. Health returns active without
+reading the database, including before migration/seed. Readiness returns
+`503 not_ready` until the database is reachable, initialization has committed,
+all 25 locations exist and the shuttle exists. Both probes are public,
+uncached JSON and bypass stale Authorization headers. Authentication routes
+are also implemented as described below; warehouse/shuttle endpoints are available.
+The dashboard and account administration are available.
+
+Run the focused suite against a separate in-memory SQLite test database,
+regardless of any hosted URL in your environment:
+
+```sh
+SQLITE_PATH=:memory: python manage.py test warehouse --noinput
+SQLITE_PATH=:memory: python manage.py check
+SQLITE_PATH=:memory: python manage.py makemigrations --check --dry-run
+python -m pip check
+```
+
+Slice 1 initially passed **23 backend tests**: database selection, fresh and
+repeat seed, six required credential values, ownership collisions/rollback,
+non-demo/live-data preservation, unchanged matching password hashes, database
+constraints and probe/CORS behavior. Unit tests use disposable credentials
+and a faster test-only password hasher; application settings retain Django's
+normal password hashing.
+
+An additional isolated CLI/HTTP rehearsal used three temporary SQLite files
+and normal password hashing: fresh migrations/seed produced 25 locations,
+eight pallets, one shuttle and three usable accounts; repeat setup preserved
+modified stock and unrelated users/stock. Missing credentials and a collision
+on the last demo account caused no partial seed. Two concurrent seed processes
+both completed with one initialized dataset. Stopping and restarting the
+ordinary Django server preserved the full account/warehouse snapshot and
+readiness. The temporary files were removed after the checks; no local default
+or hosted database was used. System checks, applied migrations, migration
+drift and installed dependency consistency also passed.
+
+On 1 December 2026, the combined suite passed **51 backend tests**, including
+28 authentication/permission/error checks. They cover generic invalid credentials,
+strict login fields, exact controlled expiry, reads without renewal, replacement,
+delayed old logout, current roles/activation/missing profiles, the capability
+matrix (including no staff/superuser bypass), unchanged-password seed/token
+preservation, login rollback, retryable database errors and the 60/minute throttle
+with Retry-After. Capability-only test views do not expose business endpoints.
+
+A separate real-HTTP rehearsal used an isolated temporary SQLite file and normal
+password hashing. Login/me/logout, generic errors, replacement and delayed
+logout, changed roles/inactive accounts, seed/token preservation, controlled
+expiry and expired-key logout passed. Two concurrent HTTP logins both completed,
+leaving exactly one valid token. System checks and migration-drift checks passed;
+no schema migration or dependency change was needed for authentication.
+
+Slice 5 passed **63 backend tests** in an explicitly isolated in-memory test
+database, including 12 stock checks: one-query snapshots/counts, Load/Unload,
+strict validation, duplicate rollback, current permissions after locking,
+stale versions/replacement UUIDs, response-materialization rollback, shuttle
+values and reseeding after unload without resurrecting stock. A separate
+fresh file-backed SQLite contention check released two authenticated loads
+together: one returned 201, one 409, with exactly one new pallet, one location
+version increment and one revision increment. No schema change was needed.
+
+Slice 7 brought the suite to **64 passing backend tests**, adding dashboard
+role denial, matching live counts, exact deterministic samples and UTC midnight
+rollover with overlapping dates unchanged. No history table or write was added.
+
+Slice 8 brought the suite to **71 passing backend tests**, including admin
+creation/listing, strict password/type validation, current-role effects,
+role-token preservation, disable/reset revocation, re-enable login, stale
+versions, self-admin protection and self reset, post-lock actor recheck and
+rollback of account/version/token changes after a simulated database failure.
+An isolated file-SQLite race rehearsal verified both reset/login orderings:
+a delayed old-password login returned 401 after reset; reset revoked a prior
+successful login. Concurrent same-version admin edits returned one 200 and one
+409 stale_user, with one version increment, no losing partial update and no
+warehouse revision change.
+
+Fresh standalone dependency/setup rehearsals passed on 1 December 2026:
+Python 3.13 virtualenv plus pinned install/pip check, migrations/seed, readiness,
+all three role logins, admin HTTP workflow, repeat seed preserving changed stock,
+unloaded fixtures, non-demo records and tokens, then an ordinary API restart
+preserving the exact persisted state. No shared/default database was used.
+Those SQLite checks did not verify PostgreSQL or hosting; current PostgreSQL
+evidence is recorded below. `evaluation.json`
+supplies a public **local-evaluation-only** signing-key value using the runner's
+workspace placeholder; it is not a private or hosted key. A hosted deployment
+must supply its own random secret and separately verified configuration.
 
 ## Models and invariants
 
@@ -74,7 +205,7 @@ reproducible synthetic data, described under Dashboard below.
 
 ## Shared HTTP conventions
 
-All proposed routes have trailing slashes. Requests use JSON. Successful JSON
+All routes have trailing slashes. Requests use JSON. Successful JSON
 responses wrap the payload in `{"data": ...}`; `204` has no body. Errors use
 `{"error":{"code":"validation_error","message":"...","fields":{"quantity":["..."]}}}`.
 `fields` is optional. Never expose passwords, token keys outside login,
@@ -106,6 +237,10 @@ require an existing A1–E5 code and reject A1 for stock operations. Empty,
 malformed or unexpected fields fail rather than being silently ignored.
 
 ## Authentication and current permissions
+
+These three routes are implemented; their local checks are recorded above.
+Capability permission classes are ready for later business views, which must
+also perform the agreed access rechecks inside their mutation transactions.
 
 - `POST /api/auth/login/` accepts `{username,password}`. A successful `200`
   contains `data:{token,expires_at,user}`. The token expires eight hours after
@@ -143,6 +278,15 @@ the target Profile with a no-op write, reload the account and require it to
 remain active with the same hash before replacing its token. Account reset
 and login share that lock, preventing a reset race from issuing a fresh token
 after an old-password check. Tokens and credentials never enter URLs/logs.
+
+The local throttle identifies the direct peer IP and ignores untrusted
+`X-Forwarded-For` values (`NUM_PROXIES=0`). Hosted client-IP/proxy trust must
+be verified before configuring it; behind an unconfigured proxy, clients share
+that proxy's limit. The in-process lock/cache does not coordinate separate
+workers and resets with the process. Admin/reset endpoints now use the same Profile → User → Token lock order;
+login's hash recheck prevents an old-password login surviving a completed reset.
+File-SQLite and isolated PostgreSQL ordering checks are recorded below; hosted
+PostgreSQL verification remains a deployment gate.
 
 All active roles can read warehouse/pallet/shuttle data. Only admin/technician
 can mutate stock; only admin/auditor can read the dashboard; only admin can
@@ -316,3 +460,159 @@ Session verification must also demonstrate:
   the stored token, withholds protected content and offers validation retry.
   Recovery restores access only after `/me/` succeeds; if the token expired
   or was revoked meanwhile, the resulting `401` clears it instead.
+
+## Production preparation and local verification
+
+Production serving is prepared locally; no hosted resource has been changed.
+[requirements.txt](requirements.txt) pins **Gunicorn 27.0.1**, exercised on Python
+3.13.7; [.python-version](.python-version) pins that runtime for Render.
+There are no Django static pages/assets, so no static middleware/build step was
+added. The UI is a separate static deployment.
+
+Use a **fresh production environment**, not the local `.env` export:
+
+- `DJANGO_ENVIRONMENT=production`, `DJANGO_DEBUG=false`.
+- `DJANGO_SECRET_KEY`: private random value, at least 50 characters; evaluator
+  keys, known placeholders and weak keys are rejected.
+- `DJANGO_ALLOWED_HOSTS`: exact API hostname, without wildcard, URL or port.
+- `DATABASE_URL`: approved dedicated PostgreSQL URL. `SQLITE_PATH` must be
+  **absent**, including no empty override. Production refuses a missing/non-PG
+  database; TLS is required and connect timeout is fixed to five seconds.
+- `DJANGO_TRUST_PROXY_HTTPS=true`: only behind Render's trusted edge (or an
+  equivalent proxy that strips/sets `X-Forwarded-Proto`). Never use this trust
+  setting for an unprotected directly exposed process.
+- `CORS_ALLOWED_ORIGINS`: eventual exact UI HTTPS origin; no wildcard. It may
+  remain empty during an API-only probe, until that UI origin is known.
+- All six `EVAL_*` variables supplied privately, using hosted `demo_admin`,
+  `demo_auditor`, `demo_technician` and distinct disposable hosted passwords.
+- `PORT`: supplied by Render; start rejects missing/invalid values.
+
+At each explicitly authorized deployment, use repository-root commands:
+
+```sh
+sh scripts/build.sh
+sh scripts/start.sh
+```
+
+The fail-fast build installs pinned requirements, runs production deployment
+checks, migrates and seeds. Start binds `0.0.0.0:$PORT` using one Gunicorn worker,
+two threads and a 30-second request timeout; it does not migrate or seed again
+on a restart/cold wake. One worker preserves the scope of the process-local
+login throttle; multiple instances/workers still require a shared limiter.
+A build can commit migrations/seed before a later deployment fails; deployment
+failure does not imply database rollback.
+
+Production enables trusted HTTPS detection, HTTPS redirects for business
+routes, secure cookie defaults, frame protection and a one-hour initial HSTS
+policy. HSTS subdomains/preload warnings are explicitly silenced because this
+API hostname does not claim ownership of every child hostname or preload entry.
+The token API still uses authorization headers, not cookie sessions. Local
+mode retains evaluator SQLite and loopback HTTP without trusting proxy headers.
+
+**Readiness caveat:** Render accepts redirects as healthy. `/ready/` and
+`/health/` therefore bypass the application HTTPS redirect so an internal HTTP
+probe returns its actual readiness status. Configure the provider health path
+as **`/ready/`**, not `/health/`; the latter proves only process reachability.
+Public HTTP→HTTPS handling remains at Render's edge. Actual hosted forwarded
+headers, HTTPS redirects and probe status must still be verified.
+
+Repeatable local configuration/serving checks that do not contact a PostgreSQL
+database:
+
+```sh
+SQLITE_PATH=:memory: python manage.py test warehouse.tests.test_production --noinput
+python scripts/verify_production.py
+```
+
+The seven configuration tests pass; the portable smoke check passes actual
+Gunicorn startup/port, public health, business-route redirect, trusted HTTPS
+401/HSTS, exact CORS, and `/ready/` **503 without redirect**. Its database address
+is an owned, bound-but-not-listening loopback port. No existing database is used
+or created. Production deployment checks pass with two documented HSTS-policy
+warnings silenced. This verifies configuration and serving, **not** PostgreSQL
+migrations, durability or provider behavior. Shell syntax and dependency
+consistency checks also passed. No hosted TLS certificate is claimed.
+
+Primary references: [Gunicorn release](https://pypi.org/project/gunicorn/27.0.1/),
+[Gunicorn proxy/settings](https://gunicorn.org/reference/settings/),
+[Django deployment checklist](https://docs.djangoproject.com/en/5.2/howto/deployment/checklist/),
+[Render TLS/proxy](https://render.com/tutorials/web-service-vs-static-site/web-services),
+[Render health checks](https://render.com/docs/health-checks),
+[Render deploy phases](https://render.com/docs/deploys),
+[Render Python version](https://render.com/docs/python-version).
+
+## Remaining production and release gates
+
+Local SQLite and isolated PostgreSQL 15 checks do not establish hosted PostgreSQL
+18 behavior. Existing Render production environment/build/start/readiness settings
+and database tier/region/expiry have been verified as recorded above. Current
+candidate deployment, quota headroom, hosted migration/seed/contention/restart,
+HTTPS and provider behavior remain unverified. Private demo credentials are still
+being checked; no successful current-candidate deployment is claimed.
+
+The deployment target is the existing free Python API web service and Free
+PostgreSQL database in the same region, plus the independent UI static site. Use
+the reviewed application's exact published commit with auto-deploy
+off, `sh scripts/build.sh`, `sh scripts/start.sh`, the environment above and
+health path `/ready/`. Do not add a payment method, paid disk, worker or cron.
+Do not apply migrations/seed to an unverified reused database.
+
+Before declaring the candidate deployed, verify hosted migration/seed state,
+HTTPS health/readiness JSON, private demo role access, exact UI
+origin CORS, SPA rewrites and managed-database persistence across an ordinary
+API restart. Record actual cold-start/free-provider limitations and the
+qualified availability period. Hosted passwords belong only in private settings
+and separate submission fields.
+
+Publish separately reviewed exact UI/API commits before supplying their full
+40-character SHAs and hosted URLs. Current working-tree checks are preparation;
+they do not prove an existing commit contains this uncommitted increment.
+The user configured the existing Render service; local preparation did not
+provision resources or establish a successful deployment. No submission has been made.
+
+## Current local acceptance checks — 2 December 2026
+
+The current suite passes **82 backend tests**: the earlier 71 plus four portable
+separate-connection concurrency cases and seven production configuration cases.
+`warehouse.tests.runner.IsolatedDatabaseTestRunner` creates an owned temporary
+file-backed SQLite test database, then removes it; it never migrates/resets the
+selected working database. This avoids shared in-memory SQLite causing both
+competing writers to fail. Mutation assertions still require exactly one winner
+and a controlled conflict/busy loser, with no automatic retry or partial change.
+The ordinary command includes these races:
+
+```sh
+DJANGO_SECRET_KEY=local-test-only SQLITE_PATH=:memory: python manage.py test warehouse --noinput
+```
+
+Portable tests cover reset-before-delayed-login, reset revoking a successful
+login, simultaneous same-version admin edits and competing loads. They have also
+been exercised on an owned temporary **PostgreSQL 15.14** cluster using loopback
+TLS: all **82 tests passed in 1.345s**, and the four concurrency cases separately
+passed in **0.187s**. Only its owned test databases/cluster were destroyed afterward;
+the existing hosted PostgreSQL 18 database was not used for these checks.
+
+For the UI's optional **portable self-reset** test, use only a newly selected
+isolated local SQLite file and extra disposable credentials. Keep all six
+`EVAL_*` values unchanged. Set a unique `SELF_RESET_ADMIN_USERNAME` beginning
+`pw_self_reset_` and a disposable `SELF_RESET_ADMIN_PASSWORD`, then run from this
+API root after migration/seed:
+
+```sh
+python manage.py shell -c "exec(open('warehouse/tests/create_self_reset_fixture.py').read())"
+```
+
+The fixture refuses production, an absent/in-memory SQLite path, evaluator
+usernames and existing accounts. Supply the same two `SELF_RESET_ADMIN_*` values
+to the UI test shell. The browser test resets only this non-demo admin, verifies
+confirmed/lost-response sign-out and old-password/token rejection, then restores
+and verifies its original disposable password so it can run again. Without the
+extra fixture variables, that test explicitly skips with its safety reason;
+the recorded full acceptance runs supplied the fixture and skipped nothing.
+
+The final current-candidate standalone rehearsal passed all **82 backend tests**,
+fresh pinned installs, migrations/seed, repeat seed/non-demo preservation and an
+ordinary restart. Its connected UI suite passed **24/24 twice**, with no skips,
+against the same changed isolated SQLite file and optional self-reset fixture.
+This is local candidate evidence, including the isolated PostgreSQL results
+above; hosted PostgreSQL 18/provider durability remains open.
