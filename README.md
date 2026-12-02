@@ -53,8 +53,8 @@ subsequently deployed successfully. Production/debug/host/proxy
 and exact UI CORS settings, Python 3.13.7, build/start scripts and `/ready/` health
 checks are verified in the existing setup. Its Free PostgreSQL **18** database
 is also in Singapore and reports expiry **31 December 2026, 18:24:01 UTC**.
-Actual hosted checks pass as described below; workspace quota headroom remains
-unverified.
+Actual hosted checks, current quota observations and remaining limits are
+recorded below.
 
 ## Local setup and focused checks
 
@@ -462,7 +462,8 @@ Session verification must also demonstrate:
 
 ## Production preparation and local verification
 
-Production serving is prepared locally; no hosted resource has been changed.
+Production serving was first verified locally and is now deployed through the
+existing Render setup; hosted evidence and remaining gates are recorded below.
 [requirements.txt](requirements.txt) pins **Gunicorn 27.0.1**, exercised on Python
 3.13.7; [.python-version](.python-version) pins that runtime for Render.
 There are no Django static pages/assets, so no static middleware/build step was
@@ -561,20 +562,28 @@ PostgreSQL 18 workflow/persistence proof; no destructive test suite ran on it.
 
 Hosted Chromium results and failure details are in the
 [UI README](https://github.com/Kashif-Rezwi/wms-ui#hosted-verification--2-december-2026).
-The full hosted run is not claimed green: connection resets and remote timing
-failures are disclosed alongside passing focused checks.
+The retained earlier full report has 21 passes/2 failures/1 skip. A later
+unchanged hosted run (`npm test -- --timeout=90000`) has 23 passes, no failures
+and the same local-only self-reset skip; historical failures remain disclosed.
+The default 25-second hosted test allowance and transport root cause remain
+limitations; no backend change was justified by the targeted investigation.
 
 Render warns that sleeping Free instances can take **50 seconds or more** to
 wake. The UI's 12-second request limit can expire first; wait and retry session
 validation. Refresh stock before retrying any potentially completed operation.
 The optional availability indicator remains deferred. Free database expiry
-covers the calendar requirement through 15 December, but future availability,
-workspace quota headroom and account-specific free eligibility remain unverified.
+covers the calendar requirement through 15 December. Authenticated Billing at
+07:41 UTC showed 0.92/750 free hours, 13 MB/5 GB bandwidth and 1/500 pipeline
+minutes used, with a $0 pipeline spend limit. These shared, potentially delayed
+quotas have headroom at that snapshot; future availability is not guaranteed.
+The owner confirms this hosting is card-free; the existing account payment
+method was not required for this project.
 No payment method, paid resource or new provider resource was added.
 
 Supply exact published full UI/API SHAs with the hosted URLs for delivery.
-The 1 December 23:59 IST deadline has passed, with no assumed extension. No form
-submission has been made; qualified availability still requires sustainment.
+The 1 December 23:59 IST deadline has passed. The assessment was not submitted
+and submission is closed; work continues independently to complete the project.
+Future demonstration availability still requires sustainment.
 
 ## Current local acceptance checks — 2 December 2026
 
