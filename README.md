@@ -8,13 +8,12 @@ project.
 
 ## Status and setup contract
 
-**Core API implemented locally:** Django/DRF foundation, constrained
+**Core API implemented and deployed:** Django/DRF foundation, constrained
 models/migrations, repeatable seed, public probes, login/me/logout with
 eight-hour opaque tokens, coherent warehouse snapshots, transactional Load/Unload
 and persisted shuttle status plus the live-count/sample dashboard. Versioned
 user creation, role/access changes and password reset are also implemented. The UI's sessionStorage/restoration policy is
-preserved below; no UI work is implemented here. The configured hosted URL below
-has not yet been verified as a working deployment.
+preserved below. Hosted checks and remaining release limits are recorded below.
 
 Tested with Python **3.13.7**, Django **5.2.19** and DRF **3.18.3**.
 [requirements.txt](requirements.txt) pins the resolved runtime dependencies.
@@ -48,14 +47,14 @@ Hosted direction: Render Django web service plus managed PostgreSQL, with
 HTTPS and production serving configuration. Local SQLite files cannot supply
 durable hosted data on an ephemeral filesystem. The existing **Free** Render API
 service in **Singapore** tracks `main` at
-[the configured API URL](https://wms-api-ymqz.onrender.com). Its initial deployment
-of `fbd9c8b` failed during build with a missing `requirements.txt` error; no
-successful current-candidate deployment is claimed. Production/debug/host/proxy
+[the API URL](https://wms-api-ymqz.onrender.com). Its initial deployment
+of `fbd9c8b` failed with missing `requirements.txt`; the reviewed implementation
+subsequently deployed successfully. Production/debug/host/proxy
 and exact UI CORS settings, Python 3.13.7, build/start scripts and `/ready/` health
-checks are now verified in the existing setup; auto-deploy is temporarily off
-during review. Its Free PostgreSQL **18** database is also in Singapore and reports
-expiry **31 December 2026, 18:24:01 UTC**. Quota headroom and actual hosted behavior
-still require verification.
+checks are verified in the existing setup. Its Free PostgreSQL **18** database
+is also in Singapore and reports expiry **31 December 2026, 18:24:01 UTC**.
+Actual hosted checks pass as described below; workspace quota headroom remains
+unverified.
 
 ## Local setup and focused checks
 
@@ -89,7 +88,7 @@ a configured hosted URL; an empty supplied path fails rather than falling
 through to a remote database. Without either variable, local `db.sqlite3` is
 used. Hosted configuration requires unsetting `SQLITE_PATH` and supplying a
 PostgreSQL `DATABASE_URL`; SSL is required. Local production Gunicorn/proxy
-smoke checks passed; hosted connections and deployment remain unverified.
+smoke checks passed; hosted migrations/seed and restart persistence also passed.
 
 `GET /health/` and `GET /ready/` are public. Health returns active without
 reading the database, including before migration/seed. Readiness returns
@@ -286,7 +285,7 @@ that proxy's limit. The in-process lock/cache does not coordinate separate
 workers and resets with the process. Admin/reset endpoints now use the same Profile → User → Token lock order;
 login's hash recheck prevents an old-password login surviving a completed reset.
 File-SQLite and isolated PostgreSQL ordering checks are recorded below; hosted
-PostgreSQL verification remains a deployment gate.
+workflow and persistence evidence is recorded under release checks.
 
 All active roles can read warehouse/pallet/shuttle data. Only admin/technician
 can mutate stock; only admin/auditor can read the dashboard; only admin can
@@ -513,8 +512,8 @@ mode retains evaluator SQLite and loopback HTTP without trusting proxy headers.
 `/health/` therefore bypass the application HTTPS redirect so an internal HTTP
 probe returns its actual readiness status. Configure the provider health path
 as **`/ready/`**, not `/health/`; the latter proves only process reachability.
-Public HTTP→HTTPS handling remains at Render's edge. Actual hosted forwarded
-headers, HTTPS redirects and probe status must still be verified.
+Public HTTP→HTTPS handling remains at Render's edge. Hosted probes return real
+200 JSON and protected HTTPS responses carry HSTS, as checked below.
 
 Repeatable local configuration/serving checks that do not contact a PostgreSQL
 database:
@@ -531,7 +530,7 @@ is an owned, bound-but-not-listening loopback port. No existing database is used
 or created. Production deployment checks pass with two documented HSTS-policy
 warnings silenced. This verifies configuration and serving, **not** PostgreSQL
 migrations, durability or provider behavior. Shell syntax and dependency
-consistency checks also passed. No hosted TLS certificate is claimed.
+consistency checks also passed. Hosted HTTPS is checked separately below.
 
 Primary references: [Gunicorn release](https://pypi.org/project/gunicorn/27.0.1/),
 [Gunicorn proxy/settings](https://gunicorn.org/reference/settings/),
@@ -541,34 +540,41 @@ Primary references: [Gunicorn release](https://pypi.org/project/gunicorn/27.0.1/
 [Render deploy phases](https://render.com/docs/deploys),
 [Render Python version](https://render.com/docs/python-version).
 
-## Remaining production and release gates
+## Hosted verification and remaining release gates
 
-Local SQLite and isolated PostgreSQL 15 checks do not establish hosted PostgreSQL
-18 behavior. Existing Render production environment/build/start/readiness settings
-and database tier/region/expiry have been verified as recorded above. Current
-candidate deployment, quota headroom, hosted migration/seed/contention/restart,
-HTTPS and provider behavior remain unverified. Private demo credentials are still
-being checked; no successful current-candidate deployment is claimed.
+On **2 December 2026**, the reviewed source deployed to the existing Free Render
+service with production checks, migrations and seed successful on PostgreSQL 18.
+`/health/` and `/ready/` returned 200 JSON. All three demo roles logged in and
+received the expected warehouse, dashboard and administration permissions;
+HTTPS/HSTS and exact UI-origin CORS passed, with no CORS grant to an untrusted
+origin. Hosted passwords were privately verified as distinct and valid; they
+are absent from source and reports.
 
-The deployment target is the existing free Python API web service and Free
-PostgreSQL database in the same region, plus the independent UI static site. Use
-the reviewed application's exact published commit with auto-deploy
-off, `sh scripts/build.sh`, `sh scripts/start.sh`, the environment above and
-health path `/ready/`. Do not add a payment method, paid disk, worker or cron.
-Do not apply migrations/seed to an unverified reused database.
+An ordinary Render API restart preserved the **same opaque token**, every
+warehouse revision/location version/pallet UUID/value, and all account
+IDs/roles/activation/versions. The check included a uniquely owned non-demo
+account and pallet. Cleanup used the original observed UUID/version, disabled
+only confirmed test-owned accounts and preserved all eight original pallets.
+Disabled test account records remain; no database reset or demo password change
+was used. Local PostgreSQL 15 race tests remain distinct from this hosted
+PostgreSQL 18 workflow/persistence proof; no destructive test suite ran on it.
 
-Before declaring the candidate deployed, verify hosted migration/seed state,
-HTTPS health/readiness JSON, private demo role access, exact UI
-origin CORS, SPA rewrites and managed-database persistence across an ordinary
-API restart. Record actual cold-start/free-provider limitations and the
-qualified availability period. Hosted passwords belong only in private settings
-and separate submission fields.
+Hosted Chromium results and failure details are in the
+[UI README](https://github.com/Kashif-Rezwi/wms-ui#hosted-verification--2-december-2026).
+The full hosted run is not claimed green: connection resets and remote timing
+failures are disclosed alongside passing focused checks.
 
-Publish separately reviewed exact UI/API commits before supplying their full
-40-character SHAs and hosted URLs. Current working-tree checks are preparation;
-they do not prove an existing commit contains this uncommitted increment.
-The user configured the existing Render service; local preparation did not
-provision resources or establish a successful deployment. No submission has been made.
+Render warns that sleeping Free instances can take **50 seconds or more** to
+wake. The UI's 12-second request limit can expire first; wait and retry session
+validation. Refresh stock before retrying any potentially completed operation.
+The optional availability indicator remains deferred. Free database expiry
+covers the calendar requirement through 15 December, but future availability,
+workspace quota headroom and account-specific free eligibility remain unverified.
+No payment method, paid resource or new provider resource was added.
+
+Supply exact published full UI/API SHAs with the hosted URLs for delivery.
+The 1 December 23:59 IST deadline has passed, with no assumed extension. No form
+submission has been made; qualified availability still requires sustainment.
 
 ## Current local acceptance checks — 2 December 2026
 
@@ -615,4 +621,5 @@ fresh pinned installs, migrations/seed, repeat seed/non-demo preservation and an
 ordinary restart. Its connected UI suite passed **24/24 twice**, with no skips,
 against the same changed isolated SQLite file and optional self-reset fixture.
 This is local candidate evidence, including the isolated PostgreSQL results
-above; hosted PostgreSQL 18/provider durability remains open.
+above. Hosted PostgreSQL 18 persistence was checked separately as recorded above;
+future provider availability and quota headroom remain open.
