@@ -4,8 +4,10 @@ from pathlib import Path
 from django.core.exceptions import ImproperlyConfigured
 
 from .database import database_config
+from .production import production_mode, production_security
 
 BASE_DIR = Path(__file__).resolve().parent.parent
+PRODUCTION = production_mode(os.environ)
 SECRET_KEY = os.environ.get("DJANGO_SECRET_KEY", "")
 if not SECRET_KEY:
     raise ImproperlyConfigured("Set DJANGO_SECRET_KEY before running Django.")
@@ -13,6 +15,9 @@ DEBUG = os.environ.get("DJANGO_DEBUG", "false").lower() == "true"
 ALLOWED_HOSTS = [value.strip() for value in os.environ.get(
     "DJANGO_ALLOWED_HOSTS", "127.0.0.1,localhost"
 ).split(",") if value.strip()]
+
+if PRODUCTION:
+    globals().update(production_security(os.environ, SECRET_KEY, DEBUG, ALLOWED_HOSTS))
 
 INSTALLED_APPS = [
     "django.contrib.auth",
@@ -27,11 +32,20 @@ MIDDLEWARE = [
     "corsheaders.middleware.CorsMiddleware",
     "django.middleware.common.CommonMiddleware",
 ]
+if PRODUCTION:
+    MIDDLEWARE += [
+        "django.middleware.csrf.CsrfViewMiddleware",
+        "django.middleware.clickjacking.XFrameOptionsMiddleware",
+    ]
+    # This API subdomain does not claim control of child domains or preload.
+    SILENCED_SYSTEM_CHECKS = ["security.W005", "security.W021"]
+
 ROOT_URLCONF = "config.urls"
 WSGI_APPLICATION = "config.wsgi.application"
 ASGI_APPLICATION = "config.asgi.application"
 DATABASES = {"default": database_config(os.environ, BASE_DIR)}
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
+TEST_RUNNER = "warehouse.tests.runner.IsolatedDatabaseTestRunner"
 USE_TZ = True
 TIME_ZONE = "UTC"
 LANGUAGE_CODE = "en-us"

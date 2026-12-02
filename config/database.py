@@ -4,8 +4,13 @@ from pathlib import Path
 import dj_database_url
 from django.core.exceptions import ImproperlyConfigured
 
+from .production import production_mode
+
 
 def database_config(environment, base_dir):
+    production = production_mode(environment)
+    if production and ('SQLITE_PATH' in environment or not environment.get('DATABASE_URL')):
+        raise ImproperlyConfigured('Production requires DATABASE_URL selecting PostgreSQL and SQLITE_PATH must be absent.')
     if "SQLITE_PATH" in environment:
         value = environment["SQLITE_PATH"]
         if not value.strip():
@@ -25,6 +30,8 @@ def database_config(environment, base_dir):
             raise ImproperlyConfigured("DATABASE_URL must be a PostgreSQL URL.") from exc
         if config["ENGINE"] != "django.db.backends.postgresql":
             raise ImproperlyConfigured("DATABASE_URL must select PostgreSQL.")
+        config.setdefault('OPTIONS', {})['sslmode'] = 'require'
+        config['OPTIONS']['connect_timeout'] = 5
         return config
     return {"ENGINE": "django.db.backends.sqlite3",
             "NAME": str(base_dir / "db.sqlite3"), "OPTIONS": {"timeout": 10}}
